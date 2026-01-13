@@ -1,0 +1,202 @@
+from typing import Any
+
+import httpx
+
+
+class MetabaseClient:
+    def __init__(self, base_url: str, token: str | None = None) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.token = token
+        self._client = httpx.Client(timeout=120.0)
+
+    def _headers(self) -> dict[str, str]:
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if self.token:
+            headers["X-Metabase-Session"] = self.token
+        return headers
+
+    def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any] | list[Any]:
+        response = self._client.get(f"{self.base_url}{path}", headers=self._headers(), params=params)
+        response.raise_for_status()
+        return response.json()  # type: ignore[no-any-return]
+
+    def _post(self, path: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
+        response = self._client.post(f"{self.base_url}{path}", json=data or {}, headers=self._headers())
+        response.raise_for_status()
+        return response.json()  # type: ignore[no-any-return]
+
+    def _put(self, path: str, data: dict[str, Any]) -> dict[str, Any]:
+        response = self._client.put(f"{self.base_url}{path}", json=data, headers=self._headers())
+        response.raise_for_status()
+        return response.json()  # type: ignore[no-any-return]
+
+    def _delete(self, path: str) -> dict[str, Any] | None:
+        response = self._client.delete(f"{self.base_url}{path}", headers=self._headers())
+        response.raise_for_status()
+        if response.content:
+            return response.json()  # type: ignore[no-any-return]
+        return None
+
+    # Authentication
+    def login(self, username: str, password: str) -> str:
+        response = self._client.post(
+            f"{self.base_url}/api/session",
+            json={"username": username, "password": password},
+            headers={"Content-Type": "application/json"},
+        )
+        response.raise_for_status()
+        self.token = response.json()["id"]
+        return self.token  # type: ignore[return-value]
+
+    def logout(self) -> None:
+        self._delete("/api/session")
+
+    def get_current_user(self) -> dict[str, Any]:
+        result = self._get("/api/user/current")
+        assert isinstance(result, dict)
+        return result
+
+    # Databases
+    def get_databases(self) -> list[dict[str, Any]]:
+        result = self._get("/api/database")
+        assert isinstance(result, dict)
+        return result.get("data", [])  # type: ignore[no-any-return]
+
+    def get_database(self, database_id: int) -> dict[str, Any]:
+        result = self._get(f"/api/database/{database_id}")
+        assert isinstance(result, dict)
+        return result
+
+    def get_database_tables(self, database_id: int) -> list[dict[str, Any]]:
+        result = self._get(f"/api/database/{database_id}/metadata")
+        assert isinstance(result, dict)
+        return result.get("tables", [])  # type: ignore[no-any-return]
+
+    # Dashboards
+    def get_dashboards(self) -> list[dict[str, Any]]:
+        result = self._get("/api/dashboard")
+        assert isinstance(result, list)
+        return result  # type: ignore[return-value]
+
+    def get_dashboard(self, dashboard_id: int) -> dict[str, Any]:
+        result = self._get(f"/api/dashboard/{dashboard_id}")
+        assert isinstance(result, dict)
+        return result
+
+    def create_dashboard(self, name: str, collection_id: int | None = None) -> dict[str, Any]:
+        data: dict[str, Any] = {"name": name}
+        if collection_id:
+            data["collection_id"] = collection_id
+        return self._post("/api/dashboard", data)
+
+    def update_dashboard(self, dashboard_id: int, **kwargs: Any) -> dict[str, Any]:
+        return self._put(f"/api/dashboard/{dashboard_id}", kwargs)
+
+    def delete_dashboard(self, dashboard_id: int) -> None:
+        self._delete(f"/api/dashboard/{dashboard_id}")
+
+    # Cards (Saved Questions)
+    def get_cards(self) -> list[dict[str, Any]]:
+        result = self._get("/api/card")
+        assert isinstance(result, list)
+        return result  # type: ignore[return-value]
+
+    def get_card(self, card_id: int) -> dict[str, Any]:
+        result = self._get(f"/api/card/{card_id}")
+        assert isinstance(result, dict)
+        return result
+
+    def create_card(
+        self,
+        name: str,
+        database_id: int,
+        query: str,
+        display: str = "table",
+        collection_id: int | None = None,
+        visualization_settings: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            "name": name,
+            "display": display,
+            "database_id": database_id,
+            "dataset_query": {
+                "type": "native",
+                "database": database_id,
+                "native": {"query": query},
+            },
+            "visualization_settings": visualization_settings or {},
+        }
+        if collection_id:
+            data["collection_id"] = collection_id
+        return self._post("/api/card", data)
+
+    def update_card(self, card_id: int, **kwargs: Any) -> dict[str, Any]:
+        return self._put(f"/api/card/{card_id}", kwargs)
+
+    def delete_card(self, card_id: int) -> None:
+        self._delete(f"/api/card/{card_id}")
+
+    def run_card_query(self, card_id: int) -> dict[str, Any]:
+        return self._post(f"/api/card/{card_id}/query")
+
+    # Ad-hoc queries
+    def run_query(self, database_id: int, query: str) -> dict[str, Any]:
+        return self._post(
+            "/api/dataset",
+            {
+                "database": database_id,
+                "type": "native",
+                "native": {"query": query},
+            },
+        )
+
+    # Collections
+    def get_collections(self) -> list[dict[str, Any]]:
+        result = self._get("/api/collection")
+        assert isinstance(result, list)
+        return result  # type: ignore[return-value]
+
+    def get_collection(self, collection_id: int) -> dict[str, Any]:
+        result = self._get(f"/api/collection/{collection_id}")
+        assert isinstance(result, dict)
+        return result
+
+    def get_collection_items(self, collection_id: int | str = "root") -> list[dict[str, Any]]:
+        result = self._get(f"/api/collection/{collection_id}/items")
+        assert isinstance(result, dict)
+        return result.get("data", [])  # type: ignore[no-any-return]
+
+    def create_collection(self, name: str, parent_id: int | None = None) -> dict[str, Any]:
+        data: dict[str, Any] = {"name": name}
+        if parent_id:
+            data["parent_id"] = parent_id
+        return self._post("/api/collection", data)
+
+    # Tables
+    def get_table(self, table_id: int) -> dict[str, Any]:
+        result = self._get(f"/api/table/{table_id}")
+        assert isinstance(result, dict)
+        return result
+
+    def get_table_metadata(self, table_id: int) -> dict[str, Any]:
+        result = self._get(f"/api/table/{table_id}/query_metadata")
+        assert isinstance(result, dict)
+        return result
+
+    # Search
+    def search(self, query: str, models: list[str] | None = None) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"q": query}
+        if models:
+            params["models"] = models
+        result = self._get("/api/search", params)
+        assert isinstance(result, dict)
+        return result.get("data", [])  # type: ignore[no-any-return]
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> "MetabaseClient":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.close()
