@@ -126,6 +126,32 @@ def database_show(database_id: int) -> None:
             console.print(table)
 
 
+# === Maps ===
+
+
+@main.command()
+def maps() -> None:
+    """List available map regions."""
+    with get_client() as client:
+        settings = client._get("/api/setting")
+        assert isinstance(settings, list)
+        geojson = next((s for s in settings if s.get("key") == "custom-geojson"), None)
+        if geojson and geojson.get("value"):
+            table = Table(title="Available Map Regions")
+            table.add_column("Region ID", style="cyan")
+            table.add_column("Name", style="green")
+            table.add_column("Built-in", style="dim")
+            for region_id, region_data in geojson["value"].items():
+                table.add_row(
+                    region_id,
+                    str(region_data.get("name")),
+                    "Yes" if region_data.get("builtin") else "",
+                )
+            console.print(table)
+        else:
+            console.print("[dim]No map regions found[/dim]")
+
+
 # === Dashboards ===
 
 
@@ -183,6 +209,23 @@ def dashboard_delete(dashboard_id: int) -> None:
     with get_client() as client:
         client.delete_dashboard(dashboard_id)
         console.print("[green]Dashboard deleted[/green]")
+
+
+@main.command("dashboard-add-card")
+@click.argument("dashboard_id", type=int)
+@click.argument("card_id", type=int)
+@click.option("--row", "-r", type=int, default=0, help="Row position (default: auto)")
+@click.option("--col", "-c", type=int, default=0, help="Column position (default: auto)")
+@click.option("--width", "-w", type=int, default=4, help="Card width (default: 4)")
+@click.option("--height", "-h", type=int, default=4, help="Card height (default: 4)")
+def dashboard_add_card(
+    dashboard_id: int, card_id: int, row: int, col: int, width: int, height: int
+) -> None:
+    """Add a card to a dashboard."""
+    with get_client() as client:
+        client.add_card_to_dashboard(dashboard_id, card_id, row, col, width, height)
+        card = client.get_card(card_id)
+        console.print(f"[green]Added card '{card.get('name')}' to dashboard {dashboard_id}[/green]")
 
 
 # === Cards (Saved Questions) ===
@@ -252,10 +295,14 @@ def card_create(name: str, database_id: int, query: str, display: str, collectio
 @click.option("--name", "-n", help="New name")
 @click.option("--query", "-q", help="New SQL query")
 @click.option("--display", help="New display type")
-def card_update(card_id: int, name: str | None, query: str | None, display: str | None) -> None:
+@click.option("--map-region", help="Map region (world_countries, us_states, or custom)")
+def card_update(
+    card_id: int, name: str | None, query: str | None, display: str | None, map_region: str | None
+) -> None:
     """Update a saved question (card)."""
     with get_client() as client:
         kwargs: dict[str, Any] = {}
+        current: dict[str, Any] | None = None
         if name:
             kwargs["name"] = name
         if display:
@@ -269,6 +316,13 @@ def card_update(card_id: int, name: str | None, query: str | None, display: str 
                 "database": db_id,
                 "native": {"query": query},
             }
+        if map_region:
+            if current is None:
+                current = client.get_card(card_id)
+            viz_settings = current.get("visualization_settings", {})
+            viz_settings["map.type"] = "region"
+            viz_settings["map.region"] = map_region
+            kwargs["visualization_settings"] = viz_settings
         if not kwargs:
             console.print("[yellow]No updates provided[/yellow]")
             return

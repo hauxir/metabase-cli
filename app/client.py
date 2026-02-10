@@ -95,6 +95,43 @@ class MetabaseClient:
     def delete_dashboard(self, dashboard_id: int) -> None:
         self._delete(f"/api/dashboard/{dashboard_id}")
 
+    def add_card_to_dashboard(
+        self,
+        dashboard_id: int,
+        card_id: int,
+        row: int = 0,
+        col: int = 0,
+        size_x: int = 4,
+        size_y: int = 4,
+    ) -> dict[str, Any]:
+        # Get existing dashcards to preserve them
+        dashboard = self.get_dashboard(dashboard_id)
+        existing_cards = dashboard.get("dashcards", [])
+
+        # Build the cards array with existing cards plus the new one
+        cards = []
+        for dc in existing_cards:
+            cards.append({
+                "id": dc.get("id"),
+                "card_id": dc.get("card", {}).get("id") if dc.get("card") else None,
+                "row": dc.get("row"),
+                "col": dc.get("col"),
+                "size_x": dc.get("size_x"),
+                "size_y": dc.get("size_y"),
+            })
+
+        # Add the new card with id=-1 to indicate it's new
+        cards.append({
+            "id": -1,
+            "card_id": card_id,
+            "row": row,
+            "col": col,
+            "size_x": size_x,
+            "size_y": size_y,
+        })
+
+        return self._put(f"/api/dashboard/{dashboard_id}/cards", {"cards": cards})
+
     # Cards (Saved Questions)
     def get_cards(self) -> list[dict[str, Any]]:
         result = self._get("/api/card")
