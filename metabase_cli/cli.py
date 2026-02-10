@@ -6,8 +6,8 @@ import click
 from rich.console import Console
 from rich.table import Table
 
-from app import config
-from app.client import MetabaseClient
+from metabase_cli import config
+from metabase_cli.client import MetabaseClient
 
 console = Console()
 
