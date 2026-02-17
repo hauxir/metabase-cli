@@ -12,7 +12,10 @@ class MetabaseClient:
     def _headers(self) -> dict[str, str]:
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if self.token:
-            headers["X-Metabase-Session"] = self.token
+            if self.token.startswith("mb_"):
+                headers["x-api-key"] = self.token
+            else:
+                headers["X-Metabase-Session"] = self.token
         return headers
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any] | list[Any]:
