@@ -130,6 +130,7 @@ You can also configure the CLI using environment variables:
 
 - `METABASE_URL` - Metabase server URL
 - `METABASE_TOKEN` - Session token (alternative to login)
+- `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` - Cloudflare Access service token, for a server behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/identity/service-tokens/). Sent as headers with every request. Set both or neither.
 
 ## Configuration
 
